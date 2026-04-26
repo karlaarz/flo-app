@@ -1,6 +1,5 @@
 // netlify/functions/sheets.js
-// Proxy entre la app y Google Apps Script
-// Al ser server-to-server no hay problemas de CORS
+// Proxy server-to-server: evita CORS entre la app y Google Apps Script
 
 exports.handler = async (event) => {
   const headers = {
@@ -10,7 +9,6 @@ exports.handler = async (event) => {
     'Content-Type': 'application/json',
   };
 
-  // Handle preflight
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers, body: '' };
   }
@@ -23,17 +21,20 @@ exports.handler = async (event) => {
   try {
     body = JSON.parse(event.body);
   } catch (e) {
-    return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'Invalid JSON' }) };
+    return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'JSON invalido: ' + e.message }) };
   }
 
   const { appsScriptUrl, action, sheet, data } = body;
 
-  if (!appsScriptUrl) {
-    return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'No appsScriptUrl provided' }) };
+  if (!appsScriptUrl || appsScriptUrl.includes('PEGA_TU')) {
+    return {
+      statusCode: 200,
+      headers,
+      body: JSON.stringify({ ok: false, error: 'Apps Script URL no configurada' }),
+    };
   }
 
   try {
-    // Server-to-server: no CORS restrictions
     const response = await fetch(appsScriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -43,17 +44,11 @@ exports.handler = async (event) => {
 
     const text = await response.text();
     let result;
-    try {
-      result = JSON.parse(text);
-    } catch {
-      result = { ok: false, error: 'Apps Script returned non-JSON: ' + text.slice(0, 200) };
-    }
+    try { result = JSON.parse(text); }
+    catch { result = { ok: false, raw: text.slice(0, 300) }; }
 
-    return {
-      statusCode: 200,
-      headers,
-      body: JSON.stringify(result),
-    };
+    return { statusCode: 200, headers, body: JSON.stringify(result) };
+
   } catch (e) {
     return {
       statusCode: 500,
